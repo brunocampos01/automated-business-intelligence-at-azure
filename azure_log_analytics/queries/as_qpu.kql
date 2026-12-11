@@ -1,6 +1,6 @@
 AzureMetrics
 | where TimeGenerated > ago(1d)
-| where ResourceGroup == "<product-name>-<client-name>"
+| where ResourceGroup =~ "<product-name>-<client-name>-rg"
 | where ResourceProvider == "MICROSOFT.ANALYSISSERVICES"
 | where Type == "AzureMetrics"
 | where MetricName in ("qpu_metric")

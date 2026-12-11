@@ -1,39 +1,27 @@
 ## Module: BI Azure
 
+- Resource group (shared by every module)
 - Azure Analysis Services
-- Azure Storage Account
-- Azure Automation Account
-- Azure Log Analytics
+- Azure Storage Account (backups)
+- Azure Automation Account (runbooks, managed identity)
+- Azure Log Analytics (with diagnostic settings)
 - Generator scripts for runbooks
 
 ## Requisites
-- Powershell
-```powershell
-❯ $psversiontable
+- Terraform >= 1.5 (providers are pinned in `version.tf` and `.terraform.lock.hcl`)
+- Python >= 3.10 (`python_executable` variable; use `python3` on Linux/macOS)
+- The Terraform service principal needs `Owner` or `User Access Administrator`, because the configuration creates role assignments for the Automation Account managed identity.
 
-Name                           Value
-----                           -----
-PSVersion                      5.1.18362.145
-PSEdition                      Desktop
-PSCompatibleVersions           {1.0, 2.0, 3.0, 4.0...}
-BuildVersion                   10.0.18362.145
-CLRVersion                     4.0.30319.42000
-WSManStackVersion              3.0
-PSRemotingProtocolVersion      2.3
-SerializationVersion           1.1.0.1
+## Upgrading an existing deployment
+Earlier versions created the resource group inside each module. It now lives in
+`main/main.tf` as `azurerm_resource_group.rg`. Before the first `apply` on an
+existing state, move it so Terraform does not plan to destroy it:
+
+```powershell
+terraform state list | Select-String azurerm_resource_group
+terraform state mv 'module.<MODULE>.azurerm_resource_group.rg' 'azurerm_resource_group.rg'
+# then remove the copies left in the other modules from the state (does not delete anything in Azure):
+terraform state rm 'module.<OTHER_MODULE>.azurerm_resource_group.rg'
 ```
 
-- Terraform
-```powershell
-❯ terraform --version
-
-# Terraform v0.12.7
-# + provider.azurerm v1.39.0
-# + provider.local v1.4.0
-# + provider.null v2.1.2
-```
-
-## Limitations
-- Automation Account need manual approve the execution `runAsAccount`
-- Issues: https://github.com/terraform-providers/terraform-provider-azurerm/issues/4431
-
+Always check that `terraform plan` does not destroy the resource group.

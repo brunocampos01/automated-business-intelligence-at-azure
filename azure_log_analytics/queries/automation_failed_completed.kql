@@ -1,5 +1,5 @@
 AzureDiagnostics
-| where ResourceGroup == "<product-name>-<client-name>"
+| where ResourceGroup =~ "<product-name>-<client-name>-rg"
 | where ResourceProvider == "MICROSOFT.AUTOMATION"
 | where ResultType in ("Failed", "Completed")
 | sort by TimeGenerated desc
