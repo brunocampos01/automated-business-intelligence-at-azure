@@ -57,34 +57,14 @@ Write-Output "Parameters: `
 Write-Output "Logging in to Azure..." | timestamp
 
 try {
-    # Ensures you do not inherit an AzureRMContext in your runbook
-    Disable-AzureRmContextAutosave -Scope Process
-    $connection = Get-AutomationConnection -Name "AzureRunAsConnection"
+    # Ensures you do not inherit an AzContext in your runbook
+    Disable-AzContextAutosave -Scope Process | Out-Null
 
-    while(!($connectionResult) -And ($logonAttempt -le 10)) {
-        $LogonAttempt++
-        # Logging in to Azure...
-        $connectionResult = Login-AzureRmAccount `
-                                -ServicePrincipal `
-                                -Tenant $connection.TenantID `
-                                -ApplicationID $connection.ApplicationID `
-                                -CertificateThumbprint $connection.CertificateThumbprint
-
-        Start-Sleep -Seconds 5
-    }
-
+    # Log in with the system-assigned managed identity of the Automation Account
+    Connect-AzAccount -Identity | Out-Null
 } catch {
     Write-Output "Logging FAILED !" | timestamp
-    Write-Output "connection: $connection"
     Write-Output $_.Exception
-    Write-Error -Message $_.Exception
-
-    # Send email
-    Start-AzureRmAutomationRunbook `
-        -AutomationAccountName $AutomationAccountName `
-        -Name $RunbookNameEmail `
-        -ResourceGroupName $ResourceGroupName
-
     throw $_.Exception
 }
 #******************************************************************************
@@ -102,8 +82,8 @@ $cred = New-Object -TypeName System.Management.Automation.PSCredential `
 #******************************************************************************
 try {
     # Get the server status
-    $asServer = Get-AzureRmAnalysisServicesServer -Res $ResourceGroupName `
-                                                  -Name $ServerName
+    $asServer = Get-AzAnalysisServicesServer -ResourceGroupName $ResourceGroupName `
+                                            -Name $ServerName
     Write-Output "Azure Analysis Services STATUS: $($asServer.State)" | timestamp
 
     # Start backup
@@ -126,7 +106,7 @@ try {
     Write-Output "$($_.Exception.Message)"
 
     # Send email
-    Start-AzureRmAutomationRunbook `
+    Start-AzAutomationRunbook `
         -AutomationAccountName $AutomationAccountName `
         -Name $RunbookNameEmail `
         -ResourceGroupName $ResourceGroupName

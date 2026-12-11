@@ -45,29 +45,14 @@ Write-Output "Parameters: `
 Write-Output "Logging in to Azure..." | timestamp
 
 try {
-    # Ensures you do not inherit an AzureRMContext in your runbook
-    Disable-AzureRmContextAutosave -Scope Process
+    # Ensures you do not inherit an AzContext in your runbook
+    Disable-AzContextAutosave -Scope Process | Out-Null
 
-    $connection = Get-AutomationConnection -Name "AzureRunAsConnection"
-
-    while(!($connectionResult) -And ($logonAttempt -le 10)) {
-        $LogonAttempt++
-        # Logging in to Azure...
-        $connectionResult = Login-AzureRmAccount `
-                                -ServicePrincipal `
-                                -Tenant $connection.TenantID `
-                                -ApplicationID $connection.ApplicationID `
-                                -CertificateThumbprint $connection.CertificateThumbprint
-
-        Start-Sleep -Seconds 5
-    }
-
+    # Log in with the system-assigned managed identity of the Automation Account
+    Connect-AzAccount -Identity | Out-Null
 } catch {
     Write-Output "Logging FAILED !" | timestamp
-    Write-Output "connection: $connection"
     Write-Output $_.Exception
-    Write-Error -Message $_.Exception
-
     throw $_.Exception
 }
 #******************************************************************************
@@ -93,8 +78,6 @@ try {
 
 } catch {
     Write-Output "Restore FAILED !`n" | timestamp
-    Write-Output $userCredential
-    Write-Output $cred
     Write-Output "$($_.Exception.Message)"
 
     throw $_.Exception
