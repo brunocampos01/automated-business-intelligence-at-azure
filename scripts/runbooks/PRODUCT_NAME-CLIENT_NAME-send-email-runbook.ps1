@@ -1,6 +1,6 @@
 param(
     [parameter(Mandatory=$false)]
-    [string] $NameUser = "<PRODUCT_NAME>-<CLIENT_NAME_LOWER>",
+    [string] $NameUser = "smtp_credential",
 
     [parameter(Mandatory=$false)]
     [string] $EmailFrom = "<EMAIL_FROM>",
@@ -39,8 +39,6 @@ Write-Output "Script started with UTC zone." | timestamp
 Write-Output "Parameters: `
                             NameUser: $NameUser `
                             EmailTo: $EmailTo `
-                            EmailCc: $EmailCc `
-                            EmailBcc: $EmailBcc `
                             EmailFrom: $EmailFrom `
                             Port: $Port `
                             SmtpServer: $SmtpServer `
@@ -62,7 +60,6 @@ $cred = New-Object -TypeName System.Management.Automation.PSCredential `
 Send-MailMessage `
     -From $EmailFrom `
     -To $EmailTo `
-    -Cc $EmailCc `
     -Port $Port `
     -Subject $Subject `
     -Body $Body `
@@ -71,4 +68,4 @@ Send-MailMessage `
     -Usessl `
     -Priority High
 
-Write-Output "Email sent succesfully"
+Write-Output "Email sent successfully"

@@ -1,0 +1,62 @@
+# Copy this file to set_variables.tfvars (git-ignored) and fill in real values.
+
+# Azure service principal used by Terraform
+subscription_id = "00000000-0000-0000-0000-000000000000"
+client_id       = "00000000-0000-0000-0000-000000000000"
+client_secret   = "change-me"
+tenant_id       = "00000000-0000-0000-0000-000000000000"
+
+location = "brazilsouth"
+
+tags = {
+    analytics = "bi"
+    product   = "product"
+}
+
+# Azure AD user that runbooks use to run TMSL on Analysis Services.
+# Cannot be the Terraform service principal.
+application_user_login    = "application_user@company.com"
+application_user_password = "change-me"
+
+# Naming: lower-case letters and digits only.
+# product_name + client_name_lower is the storage account and Analysis Services
+# name (3-24 characters).
+product_name        = "product"
+client_name_lower   = "clientaa"
+product_client_name = "product-ClientAA" # resource group = "<this>-rg"
+
+# Failure emails
+email_from    = "smtp@company.com"
+email_to      = "admin@company.com"
+smtp_server   = "email-smtp.us-west-2.amazonaws.com"
+smtp_port     = "587"
+smtp_username = "smtp-user"
+smtp_password = "change-me"
+
+# Data source: oracle or postgresql
+data_source = "oracle"
+
+# Analysis Services
+# large_volume_table must match a file in azure_analysis_services/partitions/
+large_volume_table = "fInfoProcesso"
+column_to_split    = "id_column_name"
+total_month        = "12"
+
+# Server administrators (access to every database)
+list_admins_global = [
+    "application_user@company.com",
+    "admin@company.com",
+]
+
+# Database roles: comma-separated logins
+list_admins  = "application_user@company.com"
+list_readers = "reader@company.com,application_user@company.com"
+
+# Public IP ranges allowed through the Analysis Services firewall.
+# Leave empty to allow only Power BI.
+allowed_ip_ranges = [
+    # { name = "office", start = "203.0.113.10", end = "203.0.113.20" },
+]
+
+# python on Windows, python3 on Linux/macOS
+python_executable = "python"

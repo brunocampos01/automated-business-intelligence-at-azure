@@ -1,34 +1,4 @@
-#Variables declaration
-variable "subscription_id" {
-    description = "Azure subscription Id."
-    type = string
-}
-
-variable "client_id" {
-    description = "Azure service principal application Id"
-    type = string
-}
-
-variable "client_secret" {
-    description = "Azure service principal application Secret"
-    type = string
-}
-
-variable "tenant_id" {
-    description = "Azure tenant Id."
-    type = string
-}
-
-variable "location" {
-    type = string
-    description = "Localization to create resources in Azure"
-}
-
 variable "product_name" {
-    type = string
-}
-
-variable "client_name" {
     type = string
 }
 
@@ -36,22 +6,43 @@ variable "client_name_lower" {
     type = string
 }
 
-variable "product_client_name" {
+variable "location" {
     type = string
 }
 
-variable "tags" {
-    type = map
+variable "resource_group_name" {
+    type = string
 }
 
-variable "list_admins_global" {
+variable "sku" {
+    type    = string
+    default = "S0"
+}
+
+variable "admin_users" {
     type = list(string)
 }
 
-variable "product_client_name_lower" {
-    type = string
+variable "backup_container_uri" {
+    description = "Backup container URL including its SAS token."
+    type        = string
+    sensitive   = true
 }
 
-variable "sas_token" {
-    type = string
+variable "enable_power_bi_service" {
+    type    = bool
+    default = true
+}
+
+variable "allowed_ip_ranges" {
+    type = list(object({
+        name  = string
+        start = string
+        end   = string
+    }))
+    default = []
+}
+
+variable "tags" {
+    type = map(string)
 }

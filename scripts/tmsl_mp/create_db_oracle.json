@@ -1,17 +1,17 @@
 {
   "createOrReplace": {
     "object": {
-      "datebase": "<PRODUCT_NAME> <CLIENT_NAME>"
+      "database": "<PRODUCT_NAME> <CLIENT_NAME>"
     },
-    "datebase": {
+    "database": {
       "name": "<PRODUCT_NAME> <CLIENT_NAME>",
       "compatibilityLevel": 1200,
       "model": {
         "culture": "pt-BR",
-        "dateSources": [
+        "dataSources": [
           {
             "name": "Name_conn",
-            "connectionString": "Provider=OraOLEDB.Oracle;Date Source=DATA_SOURCE;User ID=USER_NAME;Persist Security Info=true",
+            "connectionString": "Provider=OraOLEDB.Oracle;Data Source=DATA_SOURCE;User ID=USER_NAME;Persist Security Info=true",
             "impersonationMode": "impersonateServiceAccount",
             "annotations": [
               {
@@ -27,7 +27,7 @@
             "columns": [
               {
                 "name": "I",
-                "dateType": "double",
+                "dataType": "double",
                 "isHidden": true,
                 "isKey": true,
                 "sourceColumn": "original_name_column",
@@ -37,27 +37,27 @@
               },
               {
                 "name": "Code",
-                "dateType": "double",
+                "dataType": "double",
                 "sourceColumn": "original_name_column",
                 "sourceProviderType": "Decimal",
                 "summarizeBy": "none"
               },
               {
                 "name": "Describe",
-                "dateType": "string",
+                "dataType": "string",
                 "sourceColumn": "original_name_column",
                 "sourceProviderType": "VarChar"
               },
               {
                 "name": "Date",
-                "dateType": "dateTime",
+                "dataType": "dateTime",
                 "sourceColumn": "original_name_column",
                 "formatString": "General Date",
                 "sourceProviderType": "Date"
               },
               {
                 "name": "Code User Inserted",
-                "dateType": "string",
+                "dataType": "string",
                 "sourceColumn": "original_name_column",
                 "sourceProviderType": "VarChar"
               }
@@ -73,13 +73,13 @@
                     "FROM",
                     "    \"original_name_column\""
                   ],
-                  "dateSource": "Name_conn"
+                  "dataSource": "Name_conn"
                 },
                 "annotations": [
                   {
                     "name": "QueryEditorSerialization",
                     "value": [
-                      "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Gemini xmlns=\"QueryEditorSerialization\"><AnnotationContent><![CDATE[<RSQueryCommandText>SELECT",
+                      "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Gemini xmlns=\"QueryEditorSerialization\"><AnnotationContent><![CDATA[<RSQueryCommandText>SELECT",
                       "*",
                       "FROM",
                       "    \"dim\"</RSQueryCommandText><RSQueryCommandType>Text</RSQueryCommandType><RSQueryDesignState></RSQueryDesignState>]]></AnnotationContent></Gemini>"
@@ -105,7 +105,7 @@
               {
                 "name": "QueryEditorSerialization",
                 "value": [
-                  "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Gemini xmlns=\"QueryEditorSerialization\"><AnnotationContent><![CDATE[<RSQueryCommandText>SELECT",
+                  "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Gemini xmlns=\"QueryEditorSerialization\"><AnnotationContent><![CDATA[<RSQueryCommandText>SELECT",
                   "*",
                   "FROM",
                   "    \"dim\"</RSQueryCommandText><RSQueryCommandType>Text</RSQueryCommandType><RSQueryDesignState></RSQueryDesignState>]]></AnnotationContent></Gemini>"
@@ -118,7 +118,7 @@
             "columns": [
               {
                 "name": "id",
-                "dateType": "int64",
+                "dataType": "int64",
                 "isHidden": true,
                 "sourceColumn": "original_name_column",
                 "sourceProviderType": "Decimal",
@@ -126,7 +126,7 @@
               },
               {
                 "name": "id",
-                "dateType": "int64",
+                "dataType": "int64",
                 "isHidden": true,
                 "sourceColumn": "original_name_column",
                 "sourceProviderType": "Decimal",
@@ -134,7 +134,7 @@
               },
               {
                 "name": "id",
-                "dateType": "int64",
+                "dataType": "int64",
                 "isHidden": true,
                 "sourceColumn": "original_name_column",
                 "sourceProviderType": "Decimal",
@@ -142,7 +142,7 @@
               },
               {
                 "name": "id",
-                "dateType": "int64",
+                "dataType": "int64",
                 "isHidden": true,
                 "sourceColumn": "original_name_column",
                 "sourceProviderType": "Decimal",
@@ -160,13 +160,13 @@
                     "FROM",
                     "    \"fact\""
                   ],
-                  "dateSource": "Name_conn"
+                  "dataSource": "Name_conn"
                 },
                 "annotations": [
                   {
                     "name": "QueryEditorSerialization",
                     "value": [
-                      "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Gemini xmlns=\"QueryEditorSerialization\"><AnnotationContent><![CDATE[<RSQueryCommandText>SELECT",
+                      "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Gemini xmlns=\"QueryEditorSerialization\"><AnnotationContent><![CDATA[<RSQueryCommandText>SELECT",
                       "*",
                       "FROM",
                       "    \"fact\"</RSQueryCommandText><RSQueryCommandType>Text</RSQueryCommandType><RSQueryDesignState></RSQueryDesignState>]]></AnnotationContent></Gemini>"
@@ -199,7 +199,7 @@
               {
                 "name": "QueryEditorSerialization",
                 "value": [
-                  "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Gemini xmlns=\"QueryEditorSerialization\"><AnnotationContent><![CDATE[<RSQueryCommandText>SELECT",
+                  "<?xml version=\"1.0\" encoding=\"UTF-16\"?><Gemini xmlns=\"QueryEditorSerialization\"><AnnotationContent><![CDATA[<RSQueryCommandText>SELECT",
                   "*",
                   "FROM",
                   "    \"fact\"</RSQueryCommandText><RSQueryCommandType>Text</RSQueryCommandType><RSQueryDesignState></RSQueryDesignState>]]></AnnotationContent></Gemini>"
@@ -241,18 +241,17 @@
         "roles": [
           {
             "name": "Readers",
-            "description": "Allow all users to query the datebase",
+            "description": "Allow all users to query the database",
             "modelPermission": "read",
             "members":
             <LIST_READERS_USERS>
           },
           {
             "name": "Administrators",
-            "description": "Admins datebase",
+            "description": "Admins database",
             "modelPermission": "administrator",
             "members":
             <LIST_ADMINS_USERS>
-            ]
           }
         ],
         "annotations": [

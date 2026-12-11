@@ -6,7 +6,7 @@ param(
     [string] $EndpointServer = "asazure://<LOCATION>.asazure.windows.net/<PRODUCT_NAME><CLIENT_NAME_LOWER>",
 
     [Parameter(Mandatory=$false)]
-    [String] $DataSourceName = "DataSourceName",
+    [String] $DataSourceName = "<DATA_SOURCE_NAME>",
 
     [Parameter(Mandatory=$false)]
     [String] $DatabaseName = "<PRODUCT_NAME> <CLIENT_NAME>",
@@ -27,6 +27,9 @@ param(
     [ValidateSet("append", "range")]
     [String] $ProcessingType = "append",
 
+    [parameter(Mandatory=$false, HelpMessage="Number of monthly partitions kept when ProcessingType is range")]
+    [int16] $TotalMonth = "<TOTAL_MONTH>",
+
     [parameter(Mandatory=$false)]
     [string] $AutomationAccountName = "<PRODUCT_NAME>-<CLIENT_NAME_LOWER>-autoacc",
 
@@ -37,15 +40,16 @@ param(
 #******************************************************************************
 # Dates
 #******************************************************************************
+# Partition of the last closed month
 [string] $Date = (Get-Date).AddMonths(-1).ToString('yyyyMM')
-[string] $LastMonth = (Get-Date).AddMonths(-1).ToString('MM') # get last month to create partition
-[string] $LastYear = (Get-Date).AddYears(-1).ToString('yyyy')
+# Oldest partition outside the retention window (keeps the last $TotalMonth months)
+[string] $DateToDelete = (Get-Date).AddMonths(-($TotalMonth + 1)).ToString('yyyyMM')
 
 #******************************************************************************
 # Query TMSL
 #******************************************************************************
 [string] $PartitionName = "$($LargeVolumeTable)_$($Date)"
-[string] $PartitionNameToDelete = "$($LargeVolumeTable)_$($LastYear)$($LastMonth)"
+[string] $PartitionNameToDelete = "$($LargeVolumeTable)_$($DateToDelete)"
 
 $CreatePartition = @"
 {
@@ -104,9 +108,9 @@ Write-Output "PARAMETERS: `
                         NameUser: $NameUser `
                         AutomationAccountName: $AutomationAccountName `
                         RunbookNameEmail: $RunbookNameEmail `
+                        TotalMonth: $TotalMonth `
                         Date: $Date `
-                        LastYear: $LastYear `
-                        LastMonth: $LastMonth" | timestamp
+                        DateToDelete: $DateToDelete" | timestamp
 
 #******************************************************************************
 # Logging into Azure
@@ -114,35 +118,14 @@ Write-Output "PARAMETERS: `
 Write-Output "Logging in to Azure..." | timestamp
 
 try {
-    # Ensures you do not inherit an AzureRMContext in your runbook
-    Disable-AzureRmContextAutosave –Scope Process
+    # Ensures you do not inherit an AzContext in your runbook
+    Disable-AzContextAutosave -Scope Process | Out-Null
 
-    $connection = Get-AutomationConnection -Name AzureRunAsConnection
-
-    while(!($connectionResult) -And ($logonAttempt -le 10)) {
-        $LogonAttempt++
-        # Logging in to Azure...
-        $connectionResult = Login-AzureRmAccount `
-                                -ServicePrincipal `
-                                -Tenant $connection.TenantID `
-                                -ApplicationID $connection.ApplicationID `
-                                -CertificateThumbprint $connection.CertificateThumbprint
-
-        Start-Sleep -Seconds 5
-    }
-
+    # Log in with the system-assigned managed identity of the Automation Account
+    Connect-AzAccount -Identity | Out-Null
 } catch {
     Write-Output "Logging FAILED !" | timestamp
-    Write-Output "connection: $connection"
     Write-Output $_.Exception
-    Write-Error -Message $_.Exception
-
-    # Send email
-    Start-AzureRmAutomationRunbook `
-        -AutomationAccountName $AutomationAccountName `
-        -Name $RunbookNameEmail `
-        -ResourceGroupName $ResourceGroupName
-
     throw $_.Exception
 }
 
@@ -161,10 +144,10 @@ $cred = New-Object -TypeName System.Management.Automation.PSCredential `
 #******************************************************************************
 try {
     # Get the server status
-    $asServer = Get-AzureRmAnalysisServicesServer -Res $ResourceGroupName `
-                                                  -Name $ServerName
+    $asServer = Get-AzAnalysisServicesServer -ResourceGroupName $ResourceGroupName `
+                                            -Name $ServerName
     Write-Output "Resuming..." | timestamp
-    $asServer | Resume-AzureRmAnalysisServicesServer -Verbose
+    $asServer | Resume-AzAnalysisServicesServer -Verbose
 
     # Create partition
     Write-Output "Executing query: CreatePartition" | timestamp
@@ -208,7 +191,7 @@ try {
     Write-Output "$($_.Exception.Message)"
 
     # Send email
-    Start-AzureRmAutomationRunbook `
+    Start-AzAutomationRunbook `
         -AutomationAccountName $AutomationAccountName `
         -Name $RunbookNameEmail `
         -ResourceGroupName $ResourceGroupName
@@ -217,7 +200,7 @@ try {
 
 } finally {
     Write-Output "Pausing services..." | timestamp
-    $asServer | Suspend-AzureRmAnalysisServicesServer -Verbose
+    $asServer | Suspend-AzAnalysisServicesServer -Verbose
 
     Write-Output "--- Script finished ---" | timestamp
 }

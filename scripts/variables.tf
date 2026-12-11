@@ -1,14 +1,8 @@
-variable "subscription_id" {
-    description = "Azure subscription Id."
+variable "python_executable" {
     type = string
 }
 
-variable "location" {
-    type = string
-    description = "Localization to create resources in Azure"
-}
-
-variable "client_name" {
+variable "product_name" {
     type = string
 }
 
@@ -16,26 +10,22 @@ variable "client_name_lower" {
     type = string
 }
 
-variable "product_client_name" {
+variable "location" {
+    type = string
+}
+
+variable "data_source" {
     type = string
 }
 
 variable "list_admins" {
-    type = string
-    description = "Not possible work with list(string) in this case"
+    description = "Comma-separated logins (a string, because it is passed to the generator as one argument)."
+    type        = string
 }
 
 variable "list_readers" {
-    type = string
-    description = "Not possible work with list(string) in this case"
-}
-
-variable "product_client_name_lower" {
-    type = string
-}
-
-variable "product_name" {
-    type = string
+    description = "Comma-separated logins (a string, because it is passed to the generator as one argument)."
+    type        = string
 }
 
 variable "email_from" {
@@ -51,10 +41,6 @@ variable "smtp_server" {
 }
 
 variable "smtp_port" {
-    type = string
-}
-
-variable "data_source" {
     type = string
 }
 

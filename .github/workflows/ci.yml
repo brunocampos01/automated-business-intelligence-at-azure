@@ -1,41 +1,50 @@
-# This is a basic workflow to help you get started with Actions.
-
 name: CI
 
-# Controls when the action will run. Triggers the workflow on push or pull request
-# events but only for the main branch
 on:
   push:
     branches: [ main ]
   pull_request:
     branches: [ main ]
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+permissions:
+  contents: read
+
 jobs:
-  # This workflow contains a single job called "build"
-  build:
-    # The type of runner that the job will run on
+  python:
     runs-on: ubuntu-latest
-
-    # Steps represent a sequence of tasks that will be executed as part of the job
     steps:
-    # Checks-out your repository under $GITHUB_WORKSPACE, so your job can access it
-    - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check --line-length 120 scripts tests
+      - name: Test
+        run: pytest -q tests
 
-    # Runs a single command using the runners shell
-    - name: pip
-      run: |
-        python3 --version
-        pip3 --version
-        pip3 install mkdocs==1.0.4
-        pip3 install mkdocs-material
-        pip3 install pymdown-extensions
-        pip3 install pygments
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+      - name: Validate
+        working-directory: main
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
 
-
-    # Runs a set of commands using the runners shell
-    - name: mkdocs
-      run: |
-        mkdocs build
-        mv site public
-
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: pip install -r requirements-docs.txt
+      - name: Build
+        run: mkdocs build --strict

@@ -1,384 +1,232 @@
 """
-Generate each script with customs variables by client
+Generate the client-specific PowerShell runbooks and TMSL scripts.
+
+Templates live in ``scripts/runbooks`` and ``scripts/tmsl_mp``. Placeholders
+such as ``<PRODUCT_NAME>`` are replaced with the values given on the command
+line, and the results are written to ``azure_automation_account/runbooks`` and
+``azure_analysis_services/tmsl``.
 """
-import os
-import glob
-import json
 import argparse
+import json
+import os
+import re
+import sys
+from collections.abc import Iterable
 from pathlib import Path
 
-# paths
-path_cloud = str(Path(__file__).absolute().parent.parent)
+ROOT = Path(__file__).resolve().parent.parent
 
-# path: scripts powershell
-path_ori_runbooks = '/scripts/runbooks/'
-path_dest_runbooks = '/azure_automatiom_account/runbooks/'
-path_automation_account = ''.join(path_cloud + path_dest_runbooks)
+RUNBOOK_TEMPLATES_DIR = ROOT / 'scripts' / 'runbooks'
+TMSL_TEMPLATES_DIR = ROOT / 'scripts' / 'tmsl_mp'
+RUNBOOK_OUTPUT_DIR = ROOT / 'azure_automation_account' / 'runbooks'
+TMSL_OUTPUT_DIR = ROOT / 'azure_analysis_services' / 'tmsl'
+PARTITIONS_DIR = ROOT / 'azure_analysis_services' / 'partitions'
 
-path_create_db_as                       = ''.join(path_cloud + path_ori_runbooks + 'PRODUCT_NAME-CLIENT_NAME-create_db-as-runbook.ps1')
-path_apply_roles_as                     = ''.join(path_cloud + path_ori_runbooks + 'PRODUCT_NAME-CLIENT_NAME-apply-roles-as-runbook.ps1')
-path_restore_bkp_as                     = ''.join(path_cloud + path_ori_runbooks + 'PRODUCT_NAME-CLIENT_NAME-restore-bkp-as-runbook.ps1')
-path_send_email                         = ''.join(path_cloud + path_ori_runbooks + 'PRODUCT_NAME-CLIENT_NAME-send-email-runbook.ps1')
-path_start_stop_as                      = ''.join(path_cloud + path_ori_runbooks + 'PRODUCT_NAME-CLIENT_NAME-start-stop-as-runbook.ps1')
-path_update_bkp_as                      = ''.join(path_cloud + path_ori_runbooks + 'PRODUCT_NAME-CLIENT_NAME-update-bkp-as-runbook.ps1')
-path_process_large_volume_tables_as     = ''.join(path_cloud + path_ori_runbooks + 'PRODUCT_NAME-CLIENT_NAME-process-large-volume-tables-as-runbook.ps1')
-path_process_partitions_as              = ''.join(path_cloud + path_ori_runbooks + 'PRODUCT_NAME-CLIENT_NAME-daily-process-partitions-as-runbook.ps1')
-path_process_partitions_monthly_as      = ''.join(path_cloud + path_ori_runbooks + 'PRODUCT_NAME-CLIENT_NAME-monthly-process-partitions-as-runbook.ps1')
-path_update_modules                     = ''.join(path_cloud + path_ori_runbooks + 'update-modules-runbook.ps1')
-path_update_certicate                   = ''.join(path_cloud + path_ori_runbooks + 'update-certificate-runbook.ps1')
+DATA_SOURCES = ('oracle', 'postgresql')
 
-# path: scripts tmsl
-path_ori_tmsl = '/scripts/tmsl_mp/'
-path_dest_tmsl = '/azure_analysis_services/tmsl/'
-path_analysis_services = ''.join(path_cloud + path_dest_tmsl)
-
-path_ori_role_admins = ''.join(path_cloud + path_ori_tmsl + 'role_admins.json')
-path_ori_role_readers = ''.join(path_cloud + path_ori_tmsl + 'role_readers.json')
-
-path_dest_role_admins = ''.join(path_cloud + path_dest_tmsl + 'role_admins.json')
-path_dest_role_readers = ''.join(path_cloud + path_dest_tmsl + 'role_readers.json')
-
-# path: partitions
-path_partitions = ''.join(path_cloud + '/azure_analysis_services/partitions/')
+# template file name (without the PRODUCT_NAME-CLIENT_NAME- prefix) -> output suffix
+RUNBOOKS = {
+    'create_db-as-runbook.ps1': 'create-db-as-runbook.ps1',
+    'apply-roles-as-runbook.ps1': 'apply-roles-as-runbook.ps1',
+    'restore-bkp-as-runbook.ps1': 'restore-bkp-as-runbook.ps1',
+    'send-email-runbook.ps1': 'send-email-runbook.ps1',
+    'start-stop-as-runbook.ps1': 'start-stop-as-runbook.ps1',
+    'update-bkp-as-runbook.ps1': 'update-bkp-as-runbook.ps1',
+    'process-large-volume-tables-as-runbook.ps1': 'process-large-volume-tables-as-runbook.ps1',
+    'daily-process-partitions-as-runbook.ps1': 'daily-process-partitions-as-runbook.ps1',
+    'monthly-process-partitions-as-runbook.ps1': 'monthly-process-partitions-as-runbook.ps1',
+}
 
 
-def get_partitions_name(path_partitions: str, partition_to_exclude: str) -> str:
-    """ Read all files in path_partitions and create a list
-    :return: string in format of tuple because powershell need this ()
-    special caraters.
-    """
-    partitions_files = []
-
-    for file in glob.glob(path_partitions + '*.sql'):
-        partition = os.path.splitext(os.path.basename(file))[0]
-        partitions_files.append(partition)
-
-    partitions_files.remove(partition_to_exclude) # Remove large volumne table
-    partition_tuple = tuple(i for i in partitions_files)
-
-    return str(partition_tuple)
+class GenerationError(Exception):
+    """Raised when the inputs cannot produce valid scripts."""
 
 
-def prepare_users_names_tmsl(list_users: str) -> str:
-    list_users = list(list_users.split(','))
-    list_name = []
-
-    for user in list_users:
-        d = {"memberName": user,
-             "identityProvider": "AzureAD"}
-        list_name.append(d)
-
-    return str(json.dumps(list_name))
-
-
-def prepare_tmsl(tmsl: str, local: str) -> str:
-    """Prepare the path from local
-    :return:
-        Path of file tmsl
-    """
-    if local == 'origin':
-        return ''.join(path_cloud + path_ori_tmsl + 'create_db_'+tmsl+'.json')
-    else:
-        return ''.join(path_cloud + path_dest_tmsl + 'create_db_'+tmsl+'.json')
+def get_partition_names(partitions_dir: Path, partition_to_exclude: str) -> list[str]:
+    """Return the partition names (``*.sql`` file stems), sorted, without the large volume table."""
+    partitions = sorted(path.stem for path in partitions_dir.glob('*.sql'))
+    if partition_to_exclude not in partitions:
+        raise GenerationError(
+            f"large_volume_table '{partition_to_exclude}' has no matching "
+            f"'{partition_to_exclude}.sql' in {partitions_dir}. "
+            f"Available partitions: {', '.join(partitions) or 'none'}")
+    partitions.remove(partition_to_exclude)
+    return partitions
 
 
-def replace_tags(path: str = None,
-                subscritpion_id: str = '0000',
-                product_name: str = 'PRODUCT_NAME',
-                client_name: str = 'mp',
-                location: str = 'brazilsouth',
-                tmsl_create_db_as: str = path_cloud,
-                tmsl_role_admins_as: str = path_cloud,
-                tmsl_role_readers_as: str = path_cloud,
-                list_readers_users: str = '@company.com.br',
-                list_admins_users: str = '@company.com.br',
-                email_from: str = '@company.com.br',
-                email_to: str = '@company.com.br',
-                smtp_server: str = '',
-                smtp_port: str = '587',
-                large_volume_table: str = 'historic',
-                column_to_split: str = 'idname',
-                total_month: str = '12',
-                list_partitions: str = '(part_1, part_2)') -> 'stream':
-    return open(file=path, mode='r', encoding="utf-8")\
-        .read()\
-        .replace('<SUBSCRIPTION_ID>', subscritpion_id)\
-        .replace('<PRODUCT_NAME>', product_name)\
-        .replace('<CLIENT_NAME>', client_name)\
-        .replace('<CLIENT_NAME_LOWER>', client_name.lower())\
-        .replace('<LOCATION>', location)\
-        .replace('<SCRIPT_CREATE_DB>', tmsl_create_db_as)\
-        .replace('<SCRIPT_ROLE_ADMINS>', tmsl_role_admins_as)\
-        .replace('<SCRIPT_ROLE_READERS>', tmsl_role_readers_as) \
-        .replace('<LIST_READERS_USERS>', list_readers_users)\
-        .replace('<LIST_ADMINS_USERS>', list_admins_users)\
-        .replace('<EMAIL_FROM>', email_from)\
-        .replace('<EMAIL_TO>', email_to)\
-        .replace('<SMTP_SERVER>', smtp_server)\
-        .replace('<SMTP_PORT>', smtp_port)\
-        .replace('<LIST_PARTITIONS>', list_partitions)\
-        .replace('<LARGE_VOLUME_TABLE>', large_volume_table)\
-        .replace('<COLUMN_TO_SPLIT>', column_to_split)\
-        .replace('<TOTAL_MONTH>', total_month)
+def to_powershell_array(items: Iterable[str]) -> str:
+    """Format items as a PowerShell array literal, e.g. ``@('a', 'b')``."""
+    quoted = ("'" + item.replace("'", "''") + "'" for item in items)
+    return '@(' + ', '.join(quoted) + ')'
 
 
-def write_script(path_dest: str, file_name: str, script_content: str):
-    """Create  script powershell to use in runbooks
-    :return:
-        file *.ps1
-    """
+def parse_users(list_users: str) -> list[str]:
+    """Split a comma-separated list of logins, ignoring blanks and spaces."""
+    return [user.strip() for user in list_users.split(',') if user.strip()]
+
+
+def users_to_tmsl_members(list_users: str) -> str:
+    """Format logins as the ``members`` array of a TMSL role."""
+    users = parse_users(list_users)
+    if not users:
+        raise GenerationError('the list of users for an Analysis Services role is empty')
+    return json.dumps([{'memberName': user, 'identityProvider': 'AzureAD'} for user in users])
+
+
+def get_data_source_name(tmsl_template: str) -> str:
+    """Return the name of the first data source declared in a create_db TMSL template."""
+    match = re.search(r'"dataSources"\s*:\s*\[\s*\{[^}]*?"name"\s*:\s*"([^"]+)"', tmsl_template)
+    if not match:
+        raise GenerationError('no dataSources[0].name found in the create_db TMSL template')
+    return match.group(1)
+
+
+def replace_tags(template: str, tags: dict[str, str]) -> str:
+    """Replace each ``<TAG>`` in the template with its value."""
+    for tag, value in tags.items():
+        template = template.replace(f'<{tag}>', value)
+    return template
+
+
+def read_text(path: Path) -> str:
+    with open(path, mode='r', encoding='utf-8') as file:
+        return file.read()
+
+
+def write_text(path: Path, content: str) -> None:
     try:
-        return open(''.join(path_dest + file_name), mode='w+', encoding="utf-8") \
-            .write(script_content)
-    except IOError:
-        raise Exception('Request Error in ', file_name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, mode='w', encoding='utf-8', newline='\n') as file:
+            file.write(content)
+    except OSError as error:
+        raise GenerationError(f'could not write {path}: {error}') from error
 
 
-def main(subscritpion_id: str, data_source: str, product_name: str,
-         client_name: str, location: str, list_admins: str, list_readers: str,
-         large_volume_table: str, column_to_split: str, total_month: str,
-         email_from: str, email_to: str, smtp_server: str, smtp_port: str):
+def generate(subscription_id: str, data_source: str, product_name: str,
+             client_name: str, location: str, list_admins: str, list_readers: str,
+             large_volume_table: str, column_to_split: str, total_month: str,
+             email_from: str, email_to: str, smtp_server: str, smtp_port: str,
+             runbook_output_dir: Path = RUNBOOK_OUTPUT_DIR,
+             tmsl_output_dir: Path = TMSL_OUTPUT_DIR,
+             partitions_dir: Path = PARTITIONS_DIR) -> list[Path]:
+    """Generate every TMSL and runbook file. Returns the paths written."""
+    if data_source not in DATA_SOURCES:
+        raise GenerationError(f"data_source must be one of {DATA_SOURCES}, got '{data_source}'")
+    if not str(total_month).isdigit() or int(total_month) < 1:
+        raise GenerationError(f"total_month must be a positive integer, got '{total_month}'")
 
-    path_ori_create_db = prepare_tmsl(tmsl=data_source, local='origin')
-    path_dest_create_db = prepare_tmsl(tmsl=data_source, local='destination')
+    # Validate every input before writing anything
+    partitions = get_partition_names(partitions_dir, large_volume_table)
 
-    list_partitions = get_partitions_name(path_partitions=path_partitions,
-                                          partition_to_exclude=large_volume_table)
+    base_tags = {
+        'SUBSCRIPTION_ID': subscription_id or '',
+        'PRODUCT_NAME': product_name,
+        'CLIENT_NAME': client_name,
+        'CLIENT_NAME_LOWER': client_name.lower(),
+        'LOCATION': location,
+    }
+    written: list[Path] = []
 
-    list_admins = prepare_users_names_tmsl(list_users=list_admins)
-    list_readers = prepare_users_names_tmsl(list_users=list_readers)
+    # TMSL
+    create_db_template = read_text(TMSL_TEMPLATES_DIR / f'create_db_{data_source}.json')
+    role_tags = {
+        'LIST_ADMINS_USERS': users_to_tmsl_members(list_admins),
+        'LIST_READERS_USERS': users_to_tmsl_members(list_readers),
+    }
+    tmsl = {
+        f'create_db_{data_source}.json': replace_tags(create_db_template, {**base_tags, **role_tags}),
+        'role_admins.json': replace_tags(read_text(TMSL_TEMPLATES_DIR / 'role_admins.json'),
+                                         {**base_tags, **role_tags}),
+        'role_readers.json': replace_tags(read_text(TMSL_TEMPLATES_DIR / 'role_readers.json'),
+                                          {**base_tags, **role_tags}),
+    }
+    for file_name, content in tmsl.items():
+        json.loads(content)  # fail early on an invalid template
+        path = tmsl_output_dir / file_name
+        write_text(path, content)
+        written.append(path)
 
-    # tmsl
-    stream_ori_create_db_as = replace_tags(path=path_ori_create_db,
-                                           product_name=product_name,
-                                           client_name=client_name,
-                                           list_readers_users=list_readers,
-                                           list_admins_users=list_admins)
-    stream_ori_role_admins_as = replace_tags(path=path_ori_role_admins,
-                                             product_name=product_name,
-                                             client_name=client_name,
-                                             list_admins_users=list_admins)
-    stream_ori_role_readers = replace_tags(path=path_ori_role_readers,
-                                           product_name=product_name,
-                                           client_name=client_name,
-                                           list_readers_users=list_readers)
+    # Runbooks
+    runbook_tags = {
+        **base_tags,
+        'SCRIPT_CREATE_DB': tmsl[f'create_db_{data_source}.json'],
+        'SCRIPT_ROLE_ADMINS': tmsl['role_admins.json'],
+        'SCRIPT_ROLE_READERS': tmsl['role_readers.json'],
+        'EMAIL_FROM': email_from,
+        'EMAIL_TO': email_to,
+        'SMTP_SERVER': smtp_server,
+        'SMTP_PORT': str(smtp_port),
+        'LIST_PARTITIONS': to_powershell_array(partitions),
+        'LARGE_VOLUME_TABLE': large_volume_table,
+        'COLUMN_TO_SPLIT': column_to_split,
+        'TOTAL_MONTH': str(total_month),
+        'DATA_SOURCE_NAME': get_data_source_name(create_db_template),
+    }
+    for template_suffix, output_suffix in RUNBOOKS.items():
+        template = read_text(RUNBOOK_TEMPLATES_DIR / f'PRODUCT_NAME-CLIENT_NAME-{template_suffix}')
+        content = replace_tags(template, runbook_tags)
+        leftover = re.findall(r'<[A-Z][A-Z_]+>', content)
+        if leftover:
+            raise GenerationError(f'unreplaced placeholders in {template_suffix}: {sorted(set(leftover))}')
+        path = runbook_output_dir / f'{product_name}-{client_name}-{output_suffix}'
+        write_text(path, content)
+        written.append(path)
 
-    write_script(path_dest=path_analysis_services,
-                 file_name=f'create_db_{data_source}.json',
-                 script_content=stream_ori_create_db_as)
-    write_script(path_dest=path_analysis_services,
-                 file_name='role_admins.json',
-                 script_content=stream_ori_role_admins_as)
-    write_script(path_dest=path_analysis_services,
-                 file_name='role_readers.json',
-                 script_content=stream_ori_role_readers)
+    return written
 
-    # stream: tmsl
-    stream_dest_create_db_as = open(file=path_dest_create_db,
-                                    mode='r',
-                                    encoding="utf-8").read()
-    stream_dest_role_admins_as = open(file=path_dest_role_admins,
-                                      mode='r',
-                                      encoding="utf-8").read()
-    stream_dest_role_readers_as = open(file=path_dest_role_readers,
-                                       mode='r',
-                                       encoding="utf-8").read()
 
-    # runbooks
-    stream_runbook_create_db_as = replace_tags(path=path_create_db_as,
-                                               product_name=product_name,
-                                               client_name=client_name,
-                                               location=location,
-                                               tmsl_create_db_as=stream_dest_create_db_as)
-    stream_runbook_apply_roles_as = replace_tags(path=path_apply_roles_as,
-                                                 product_name=product_name,
-                                                 client_name=client_name,
-                                                 location=location,
-                                                 tmsl_role_admins_as=stream_dest_role_admins_as,
-                                                 tmsl_role_readers_as=stream_dest_role_readers_as)
-    stream_runbook_restore_bkp_as = replace_tags(path=path_restore_bkp_as,
-                                                 product_name=product_name,
-                                                 client_name=client_name,
-                                                 location=location)
-    stream_runbook_send_email = replace_tags(path=path_send_email,
-                                             product_name=product_name,
-                                             client_name=client_name,
-                                             location=location,
-                                             email_from=email_from,
-                                             email_to=email_to,
-                                             smtp_server=smtp_server,
-                                             smtp_port=smtp_port)
-    stream_runbook_start_stop_as = replace_tags(path=path_start_stop_as,
-                                                product_name=product_name,
-                                                client_name=client_name)
-    stream_runbook_update_bkp_as = replace_tags(path=path_update_bkp_as,
-                                                product_name=product_name,
-                                                client_name=client_name,
-                                                location=location)
-    steam_runbook_process_large_volume_tables_as = replace_tags(
-                                                    path=path_process_large_volume_tables_as,
-                                                    product_name=product_name,
-                                                    client_name=client_name,
-                                                    location=location,
-                                                    large_volume_table=large_volume_table,
-                                                    column_to_split=column_to_split,
-                                                    total_month=total_month)
-    steam_runbook_process_partitions_as = replace_tags(
-                                                    path=path_process_partitions_as,
-                                                    product_name=product_name,
-                                                    client_name=client_name,
-                                                    location=location,
-                                                    list_partitions=list_partitions)
-    steam_runbook_process_partitions_monthly_as = replace_tags(
-                                                    path=path_process_partitions_monthly_as,
-                                                    product_name=product_name,
-                                                    client_name=client_name,
-                                                    location=location,
-                                                    large_volume_table=large_volume_table,
-                                                    column_to_split=column_to_split)
-    steam_runbook_update_modules = replace_tags(path=path_update_modules,
-                                                product_name=product_name,
-                                                client_name=client_name)
-    steam_runbook_update_certificate = replace_tags(path=path_update_certicate,
-                                                    product_name=product_name,
-                                                    client_name=client_name,
-                                                    subscritpion_id=subscritpion_id)
+ENV_PREFIX = 'GENERATE_'
 
-    write_script(path_dest=path_automation_account,
-                 file_name=f'{product_name}-{client_name}-create-db-as-runbook.ps1',
-                 script_content=stream_runbook_create_db_as)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'{product_name}-{client_name}-apply-roles-as-runbook.ps1',
-                 script_content=stream_runbook_apply_roles_as)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'{product_name}-{client_name}-restore-bkp-as-runbook.ps1',
-                 script_content=stream_runbook_restore_bkp_as)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'{product_name}-{client_name}-send-email-runbook.ps1',
-                 script_content=stream_runbook_send_email)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'{product_name}-{client_name}-start-stop-as-runbook.ps1',
-                 script_content=stream_runbook_start_stop_as)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'{product_name}-{client_name}-update-bkp-as-runbook.ps1',
-                 script_content=stream_runbook_update_bkp_as)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'{product_name}-{client_name}-process-large-volume-tables-as-runbook.ps1',
-                 script_content=steam_runbook_process_large_volume_tables_as)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'{product_name}-{client_name}-daily-process-partitions-as-runbook.ps1',
-                 script_content=steam_runbook_process_partitions_as)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'{product_name}-{client_name}-monthly-process-partitions-as-runbook.ps1',
-                 script_content=steam_runbook_process_partitions_monthly_as)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'update-modules-runbook.ps1',
-                 script_content=steam_runbook_update_modules)
-    write_script(path_dest=path_automation_account,
-                 file_name=f'update-certificate-runbook.ps1',
-                 script_content=steam_runbook_update_certificate)
+
+def option(name: str, default: str | None = None) -> dict:
+    """argparse kwargs: the value comes from --name, else from $GENERATE_<NAME>, else default.
+
+    Terraform passes values through environment variables: quoting arguments
+    is not portable between cmd.exe and /bin/sh.
+    """
+    value = os.environ.get(ENV_PREFIX + name.upper(), default)
+    return {'default': value} if value is not None else {'required': True}
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description='Generate the client-specific runbooks and TMSL scripts. '
+                    f'Every option can also be set as an environment variable {ENV_PREFIX}<OPTION>.')
+    parser.add_argument('--subscription_id', '--subscritpion_id', dest='subscription_id',
+                        **option('subscription_id', ''), help='Azure subscription id')
+    parser.add_argument('--data_source', choices=DATA_SOURCES, **option('data_source', 'oracle'),
+                        help='Source database type of the Analysis Services model')
+    parser.add_argument('--product_name', **option('product_name'), help='Product name, lower case')
+    parser.add_argument('--client_name', **option('client_name'), help='Client name, lower case')
+    parser.add_argument('--location', **option('location', 'brazilsouth'), help='Azure region')
+    parser.add_argument('--list_admins', **option('list_admins'),
+                        help='Comma-separated logins of the Analysis Services admins role')
+    parser.add_argument('--list_readers', **option('list_readers'),
+                        help='Comma-separated logins of the Analysis Services readers role')
+    parser.add_argument('--large_volume_table', **option('large_volume_table'),
+                        help='Table split into monthly partitions')
+    parser.add_argument('--column_to_split', **option('column_to_split'),
+                        help='Column (yyyyMM) used in the partition WHERE clause')
+    parser.add_argument('--total_month', **option('total_month', '12'),
+                        help='Number of months kept in Analysis Services')
+    parser.add_argument('--email_from', **option('email_from'), help='Sender of the failure email')
+    parser.add_argument('--email_to', **option('email_to'), help='Receiver of the failure email')
+    parser.add_argument('--smtp_server', **option('smtp_server'), help='SMTP server host')
+    parser.add_argument('--smtp_port', **option('smtp_port', '587'), help='SMTP server port')
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    try:
+        written = generate(**vars(args))
+    except GenerationError as error:
+        print(f'error: {error}', file=sys.stderr)
+        return 1
+    for path in written:
+        print(f'generated {path}')
+    return 0
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser(
-        description='Generate each script with customs variables by client')
-    parser.add_argument('--subscritpion_id',
-                        type=str,
-                        required=False,
-                        help='Number subscritpion_id with 4 fileds')
-    parser.add_argument('--data_source',
-                        type=str,
-                        default='oracle',
-                        required=False,
-                        help='oracle or postgresql')
-    parser.add_argument('--product_name',
-                        type=str,
-                        default='PRODUCT_NAME',
-                        required=False,
-                        help='Name in lower case')
-    parser.add_argument('--client_name',
-                        type=str,
-                        default='mp',
-                        required=False,
-                        help='Name in Upper case')
-    parser.add_argument('--location',
-                        type=str,
-                        default='brazilsouth',
-                        required=False,
-                        help='Localization to create resources in Azure')
-    parser.add_argument('--list_admins',
-                        type=str,
-                        default='[username@ad.com]',
-                        required=False,
-                        help='Users to role admins in analysis services')
-    parser.add_argument('--list_readers',
-                        type=str,
-                        default='[username@ad.com]',
-                        required=False,
-                        help='Users to role readers in analysis services')
-    parser.add_argument('--large_volume_table',
-                        type=str,
-                        default='fInfoProcessoMensal',
-                        required=False,
-                        help='Table`s name with need split partitions')
-    parser.add_argument('--column_to_split',
-                        type=str,
-                        default='idanomesreferencia',
-                        required=False,
-                        help='Column`s name with need split partitions')
-    parser.add_argument('--total_month',
-                        type=str,
-                        default='12',
-                        required=False,
-                        help='Range of month to storage in Analysis Services')
-    parser.add_argument('--email_from',
-                        type=str,
-                        default='smtp@company.com.br',
-                        required=False,
-                        help='Sender email when runbook fail')
-    parser.add_argument('--email_to',
-                        type=str,
-                        default='bruno.moura@company.com.br',
-                        required=False,
-                        help='Receiver email when runbooks fail.')
-    parser.add_argument('--smtp_server',
-                        type=str,
-                        default='bruno.moura@company.com.br',
-                        required=False,
-                        help='Receiver email when runbooks fail.')
-    parser.add_argument('--smtp_port',
-                        type=str,
-                        default='bruno.moura@company.com.br',
-                        required=False,
-                        help='Receiver email when runbooks fail.')
-
-    args = parser.parse_args()  # <class 'argparse.ArgumentParser'>
-    subscritpion_id = args.subscritpion_id
-    data_source = args.data_source
-    product_name = args.product_name
-    client_name = args.client_name
-    location = args.location
-    list_admins = args.list_admins
-    list_readers = args.list_readers
-    large_volume_table = args.large_volume_table
-    column_to_split = args.column_to_split
-    total_month = args.total_month
-    email_from = args.email_from
-    email_to = args.email_to
-    smtp_server = args.smtp_server
-    smtp_port = args.smtp_port
-
-    main(subscritpion_id,
-         data_source,
-         product_name,
-         client_name,
-         location,
-         list_admins,
-         list_readers,
-         large_volume_table,
-         column_to_split,
-         total_month,
-         email_from,
-         email_to,
-         smtp_server,
-         smtp_port)
+    sys.exit(main())

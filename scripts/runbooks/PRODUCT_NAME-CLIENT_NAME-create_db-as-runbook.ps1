@@ -29,16 +29,14 @@ $create_db = @"
 #******************************************************************************
 # Runbook logs
 #******************************************************************************
-$ErrorActionPreference = "Continue"
+$ErrorActionPreference = "Stop"
 filter timestamp {"[$(Get-Date -Format G)]: $_"}
 Write-Output "Script started with UTC zone." | timestamp
 
 Write-Output "Parameters: `
                         $EndpointServer `
                         $DatabaseName `
-                        $NameUser `
-                        $FileReaders `
-                        $FileAdmins " | timestamp
+                        $NameUser " | timestamp
 #******************************************************************************
 # Get credentials Azure
 #******************************************************************************

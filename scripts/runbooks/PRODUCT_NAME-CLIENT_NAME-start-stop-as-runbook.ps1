@@ -1,4 +1,8 @@
 param(
+    [parameter(Mandatory=$false, HelpMessage="start, stop or auto (auto uses the time window in ConfigStr)")]
+    [ValidateSet("start", "stop", "auto")]
+    [string] $Action = "auto",
+
     [parameter(Mandatory=$false)]
     [string] $ResourceGroupName = "<PRODUCT_NAME>-<CLIENT_NAME_LOWER>-rg",
 
@@ -37,6 +41,7 @@ filter timestamp {"[$(Get-Date -Format G)]: $_"}
 Write-Output "Script started with UTC zone." | timestamp
 
 Write-Output "Parameters: `
+                        $Action `
                         $ResourceGroupName `
                         $ServiceTimeZone `
                         $ServerName `
@@ -79,35 +84,14 @@ $dayObjects = $stateConfig `
 Write-Output "Logging in to Azure..." | timestamp
 
 try {
-    # Ensures you do not inherit an AzureRMContext in your runbook
-    Disable-AzureRmContextAutosave -Scope Process
+    # Ensures you do not inherit an AzContext in your runbook
+    Disable-AzContextAutosave -Scope Process | Out-Null
 
-    $connection = Get-AutomationConnection -Name "AzureRunAsConnection"
-
-    while(!($connectionResult) -And ($logonAttempt -le 10)) {
-        $LogonAttempt++
-        # Logging in to Azure...
-        $connectionResult = Login-AzureRmAccount `
-                                -ServicePrincipal `
-                                -Tenant $connection.TenantID `
-                                -ApplicationID $connection.ApplicationID `
-                                -CertificateThumbprint $connection.CertificateThumbprint
-
-        Start-Sleep -Seconds 5
-    }
-
+    # Log in with the system-assigned managed identity of the Automation Account
+    Connect-AzAccount -Identity | Out-Null
 } catch {
     Write-Output "Logging FAILED !" | timestamp
-    Write-Output "connection: $connection"
     Write-Output $_.Exception
-    Write-Error -Message $_.Exception
-
-    # Send email
-    Start-AzureRmAutomationRunbook `
-        -AutomationAccountName $AutomationAccountName `
-        -Name $RunbookNameEmail `
-        -ResourceGroupName $ResourceGroupName
-
     throw $_.Exception
 }
 #******************************************************************************
@@ -115,12 +99,22 @@ try {
 #******************************************************************************
 try {
     # Get the server status
-    $asServer = Get-AzureRmAnalysisServicesServer -Res $ResourceGroupName `
-                                                  -Name $ServerName
+    $asServer = Get-AzAnalysisServicesServer -ResourceGroupName $ResourceGroupName `
+                                            -Name $ServerName
     Write-Output "Azure Analysis Services STATUS: $($asServer.State)" | timestamp
 
-    # If not match any day then exit
-    if($dayObjects -ne $null) {
+    if($Action -eq "start") {
+        if($asServer.State -eq "Paused") {
+            Write-Output "Resuming..." | timestamp
+            $asServer | Resume-AzAnalysisServicesServer -Verbose
+        }
+    }elseif($Action -eq "stop") {
+        if($asServer.State -eq "Succeeded") {
+            Write-Output "Pausing services..." | timestamp
+            $asServer | Suspend-AzAnalysisServicesServer -Verbose
+        }
+    }elseif($dayObjects -ne $null) {
+        # auto: if not match any day then pause
         # Can't treat several objects for same time-frame, if there's more than one, pick first
         $matchingObject = $dayObjects | Where-Object {($startTime -ge $_.StartTime) -and ($startTime -lt $_.StopTime)} | Select-Object -First 1
 
@@ -128,18 +122,18 @@ try {
             # if Paused resume
             if($asServer.State -eq "Paused") {
                 Write-Output "Resuming..." | timestamp
-                $asServer | Resume-AzureRmAnalysisServicesServer -Verbose
+                $asServer | Resume-AzAnalysisServicesServer -Verbose
             }
         }else {
             if($asServer.State -eq "Succeeded"){
                 Write-Output "Pausing services..." | timestamp
-                $asServer | Suspend-AzureRmAnalysisServicesServer -Verbose
+                $asServer | Suspend-AzAnalysisServicesServer -Verbose
             }
         }
     }else {
         Write-Output "No object config for current day of week" | timestamp
         if($asServer.State -eq "Succeeded") {
-            $asServer | Suspend-AzureRmAnalysisServicesServer -Verbose
+            $asServer | Suspend-AzAnalysisServicesServer -Verbose
         }
     }
 } catch {
@@ -151,7 +145,7 @@ try {
     Write-Output "$($_.Exception.Message)" | timestamp
 
     # Send email
-    Start-AzureRmAutomationRunbook `
+    Start-AzAutomationRunbook `
         -AutomationAccountName $AutomationAccountName `
         -Name $RunbookNameEmail `
         -ResourceGroupName $ResourceGroupName
