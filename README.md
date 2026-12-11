@@ -12,78 +12,25 @@ cd ~
 2. At the initial moment, you need to create and configure a user at Azure. Follow the
  [tutorial Azure](https://docs.microsoft.com/pt-br/azure/virtual-machines/linux/terraform-install-configure?toc=https%3A%2F%2Fdocs.microsoft.com%2Fpt-br%2Fazure%2Fterraform%2Ftoc.json&bc=https%3A%2F%2Fdocs.microsoft.com%2Fpt-br%2Fazure%2Fbread%2Ftoc.json) to create a user that terraform will use.
 
-3. Once you have created a new user at Azure, set some parameters that will be used by the terraform. Open the file `set_variables.tfvars` which is at the root of the project and edit the variables.
-
-Example of how to configure the file set_variables:
-```HCL
-# Azure
-subscription_id = "11111111ffff-111b-111b-8a2e-11111111ffff"
-client_id = "11111111ffff-111b-111b-8552-11111111ffff"
-client_secret = "11111111ffff-111b-111b-9606-11111111ffff"
-tenant_id = "11111111ffff-111b-111b-a933-11111111ffff"
-6b02-494b-a933-1000020c0aad"
-
-location = "brazilsouth"
-
-tags =  {
-    analytics = "bi"
-    PRODUCT_NAME = "aa"
-}
-
-# User with access in portal Azure. Cannot be terraform user
-application_user_login =  "application_user@PRODUCT_NAME.com.br"
-application_user_password = "111b111b-111bd"
-
-# Client and product name
-client_name = "AA"
-client_name_lower = "aa"
-product_name = "PRODUCT_NAME"
-product_client_name = "PRODUCT_NAME-MPAA"
-product_client_name_lower = "PRODUCT_NAME-mpaa"
-
-# If Runbooks fail, send email
-email_from = "smtp@company.com.br"
-email_to = "brunocampos01@gmail.com"
-smtp_server = "email-smtp.com"
-smtp_port = "587"
-
-# Data source
-data_source = "oracle"
-
-# Analysis Services
-large_volume_table = "fact_historic"
-column_to_split = "id_column_name"
-total_month = "18"
-
-# Acess root in everyone databases of analysis services
-list_admins_global = [
-    "application_user@PRODUCT_NAME.com.br",
-    "brunocampos01@gmail.com"
-]
-
-# Thes logins must be separeted without spaces
-list_admins =  "brunocampos01@gmail.comr"
-# Thes logins must be separeted without spaces
-list_readers = "brunocampos01@gmail.com,application_user@PRODUCT_NAME.com.br"
-```
-
-3. Follow the step-by-step below to run automation correctly:
- - Open PowerShell as **admin**
- - Run the following commands on PowerShell:
+3. Once you have created a new user at Azure, set the parameters that Terraform will use. Copy the example file at the root of the project and edit the copy (it is git-ignored, so secrets stay out of the repository):
 ```powershell
-cd PRODUCT_NAME-mp/main
-terraform init # download modules terraform
-terraform plan -var-file="..\set_variables.tfvars" -out plan.out
-terraform apply -var-file="..\set_variables.tfvars" -auto-approve -parallelism=1
+Copy-Item set_variables.tfvars.example set_variables.tfvars
 ```
-- From now on the provisioning and configuration of the services will start in an automated way. Go to Manual Service Provisioning in the Cloud.
+Every variable is described in `main/variables.tf`. Naming rules are validated on `terraform plan`: `product_name` and `client_name_lower` must be lower-case letters and digits, and `large_volume_table` must match a file in `azure_analysis_services/partitions/`.
 
+4. Run the automation. Requirements: Terraform >= 1.5 and Python >= 3.10 on the `PATH` (set `python_executable = "python3"` on Linux/macOS).
+```powershell
+cd main
+terraform init
+terraform plan -var-file="..\set_variables.tfvars" -out plan.out
+terraform apply plan.out
+```
+From now on the provisioning and configuration of the services runs automatically.
 
-## Manual Service Provisioning in the Cloud
-Once service provisioning has begun, you must perform a task within the cloud environment to provide scripting permission in the automation account. Follow the step-by-step below:
-1. Access the [Azure](https://portal.azure.com/)
-2. Inside the portal go to [Home > Automation-Accounts](https://portal.azure.com/#blade/HubsExtension/BrowseResource/resourceType/Microsoft.Automation%2FAutomationAccounts)
-3. From the left menu, choose `Run as accounts` and confirm the creation of the certificate.
+## Permissions
+- Runbooks log in with the **system-assigned managed identity** of the Automation Account (Run As accounts were retired by Azure). Terraform grants it `Contributor` on the Analysis Services server and `Automation Operator` on the Automation Account, so the Terraform service principal needs `Owner` or `User Access Administrator` on the subscription or resource group.
+- TMSL commands (create database, process partitions, backup) run as `application_user_login`, stored as the `application_user` credential.
+- The backup SAS token is rotated every `sas_rotation_days` (default 365). Run `terraform apply` before it expires (30 days of grace).
 
 <br/>
 
